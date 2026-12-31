@@ -1,0 +1,136 @@
+---
+import { actions } from 'astro:actions';
+import SeatMap from '../../components/SeatMap.astro';
+import Staff from '../../layouts/Staff.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDayShort, formatTime } from '../../lib/time.ts';
+import { errorText } from '../../lib/words.ts';
+import { pool } from '../../server/app.ts';
+import { getHouse, getPerformance, getVenue, listPerformances } from '../../server/performances.ts';
+import { COUNTER_SALES_END_MINUTES_AFTER_START } from '../../server/rules.ts';
+
+const result = Astro.getActionResult(actions.staff.sell);
+if (result?.data) {
+  Astro.session?.set('flash', 'Sold. Print the tickets now.');
+  return Astro.redirect(`/staff/orders/${result.data.orderId}`, 303);
+}
+
+const { time_zone } = await getVenue(pool);
+const from = new Date(Date.now() - COUNTER_SALES_END_MINUTES_AFTER_START * 60_000);
+const performances = (await listPerformances(pool, { from, limit: 30 })).filter((p) => p.status === 'on_sale');
+const asked = Astro.url.searchParams.get('performance');
+const chosen = asked ? await getPerformance(pool, asked) : performances[0];
+const house = chosen ? await getHouse(pool, chosen.id) : [];
+const zones = [...new Map(house.map((s) => [s.zone, s])).values()].sort((a, b) => a.zone.localeCompare(b.zone));
+const problem = errorText(result?.error);
+---
+
+<Staff title="Sell">
+  <main class="counter">
+    <nav class="sheet" aria-labelledby="when">
+      <h2 id="when">Performances</h2>
+      <div class="scroll list">
+        <table>
+          <thead><tr><th scope="col">Start</th><th scope="col">Play</th><th scope="col" class="num">Free</th></tr></thead>
+          <tbody>
+            {
+              performances.map((p) => (
+                <tr aria-current={p.id === chosen?.id ? 'true' : undefined}>
+                  <td>{formatDayShort(p.starts_at, time_zone)}<br />{formatTime(p.starts_at, time_zone)}</td>
+                  <td><a href={`?performance=${p.id}`}>{p.title}</a></td>
+                  <td class="num">{p.free}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </nav>
+    {
+      chosen ? (
+        <form method="POST" action={`?performance=${chosen.id}&${String(actions.staff.sell).slice(1)}`} class="sale" data-sale>
+          <section class="sheet">
+            <h1>
+              {chosen.title}, {formatDayShort(chosen.starts_at, time_zone)} {formatTime(chosen.starts_at, time_zone)}
+            </h1>
+            <p class="legend">
+              {zones.map((z) => (
+                <span>
+                  <i class={`z${z.zone}`} />
+                  {z.zone} {formatMoney(z.price_minor)}
+                </span>
+              ))}
+              <span>round: wheelchair space</span>
+            </p>
+            <SeatMap house={house} mode="sell" />
+          </section>
+          <section class="sheet till" aria-labelledby="till">
+            <h2 id="till">Sale</h2>
+            {problem && <p class="notice bad" role="alert">{problem}</p>}
+            <noscript><p class="notice warn">The counter needs JavaScript to add up the total.</p></noscript>
+            <div aria-live="polite" class="sum">
+              <p data-seats class="soft">Choose seats on the plan.</p>
+              <p data-total class="total">£0</p>
+            </div>
+            <input type="hidden" name="performance" value={chosen.id} />
+            <input type="hidden" name="total" value="0" />
+            <label class="field"><span>Name (optional)</span><input name="name" maxlength="100" autocomplete="off" /></label>
+            <button name="method" value="card" disabled>Paid by card</button>
+            <button name="method" value="cash" disabled>Paid in cash</button>
+          </section>
+        </form>
+      ) : (
+        <p class="sheet">There is nothing on sale. An administrator can add performances.</p>
+      )
+    }
+  </main>
+</Staff>
+
+<style>
+  .list {
+    max-block-size: calc(100vh - 9rem);
+  }
+  .list table {
+    font-size: 0.875rem;
+  }
+  .sale {
+    display: contents;
+  }
+  .total {
+    font-size: 2.25rem;
+    font-weight: 650;
+    font-stretch: 110%;
+    line-height: 1.1;
+  }
+  @media (width >= 60rem) {
+    .till {
+      position: sticky;
+      inset-block-start: 1rem;
+    }
+  }
+</style>
+
+<script>
+  import { enhanceHall } from '../../client/seat-grid.ts';
+  import { formatMoney } from '../../lib/money.ts';
+
+  const form = document.querySelector<HTMLFormElement>('[data-sale]');
+  const hall = form?.querySelector<HTMLElement>('[data-hall]');
+  if (form && hall) {
+    enhanceHall(hall, 8);
+    const show = () => {
+      const chosen = [...hall.querySelectorAll<HTMLInputElement>('input:checked')];
+      const total = chosen.reduce((sum, s) => sum + Number(s.closest<HTMLElement>('.seat')?.dataset.price), 0);
+      const names = chosen.map((s) => s.dataset.name).join(', ');
+      (form.querySelector('[data-seats]') as HTMLElement).textContent = names || 'Choose seats on the plan.';
+      (form.querySelector('[data-total]') as HTMLElement).textContent = formatMoney(total);
+      (form.elements.namedItem('total') as HTMLInputElement).value = String(total);
+      for (const b of form.querySelectorAll<HTMLButtonElement>('button[name="method"]')) b.disabled = chosen.length === 0;
+    };
+    hall.addEventListener('change', show);
+    hall.addEventListener('hall:full', () => {
+      (form.querySelector('[data-seats]') as HTMLElement).textContent = 'Eight seats is the most for one sale.';
+    });
+    show();
+  }
+</script>

@@ -1,0 +1,135 @@
+---
+import { actions } from 'astro:actions';
+import Staff from '../../layouts/Staff.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDayShort, formatTime } from '../../lib/time.ts';
+import { REASONS, refundState } from '../../lib/words.ts';
+import { pool } from '../../server/app.ts';
+import { lastResult } from '../../server/flash.ts';
+import { refundsInWork, takings, undecidedPayments, unmatchedEvents } from '../../server/ledger.ts';
+import { getVenue } from '../../server/performances.ts';
+
+const { redirect, problem, notice } = await lastResult(Astro, [actions.staff.retryRefund]);
+if (redirect) return redirect;
+const [{ time_zone }, refunds, undecided, events, perPerformance] = await Promise.all([
+  getVenue(pool),
+  refundsInWork(pool),
+  undecidedPayments(pool),
+  unmatchedEvents(pool),
+  takings(pool),
+]);
+const at = (d: Date) => `${formatDayShort(d, time_zone)}, ${formatTime(d, time_zone)}`;
+const sum = (pick: (t: (typeof perPerformance)[number]) => number) => perPerformance.reduce((n, t) => n + pick(t), 0);
+---
+
+<Staff title="Money">
+  <main>
+    <h1>Money</h1>
+    {notice && <p class="notice" role="status">{notice}</p>}
+    {problem && <p class="notice bad" role="alert">{problem}</p>}
+
+    <section class="sheet" aria-labelledby="refunds">
+      <h2 id="refunds">Refunds that have not arrived yet</h2>
+      {
+        refunds.length === 0 ? (
+          <p class="soft">None. Every refund has been paid back.</p>
+        ) : (
+          <div class="scroll" tabindex="0" role="group" aria-labelledby="refunds">
+            <table>
+              <thead><tr><th scope="col">Order</th><th scope="col">Since</th><th scope="col">Reason</th><th scope="col" class="num">Amount</th><th scope="col">State</th><th scope="col">Bank’s last answer</th><th scope="col"><span class="hidden">Action</span></th></tr></thead>
+              <tbody>
+                {refunds.map((r) => (
+                  <tr>
+                    <th scope="row">{r.reference}</th>
+                    <td>{at(r.created_at)}</td>
+                    <td>{REASONS[r.reason]}</td>
+                    <td class="num">{formatMoney(r.amount_minor)}</td>
+                    <td><span class:list={['tag', r.status === 'failed' ? 'bad' : 'warn']}>{refundState(r)}</span></td>
+                    <td>{r.last_error ?? '–'}</td>
+                    <td>
+                      {r.status === 'failed' && (
+                        <form method="POST" action={actions.staff.retryRefund}>
+                          <input type="hidden" name="refund" value={r.id} />
+                          <button aria-label={`Try the refund of order ${r.reference} again`}>Try again</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </section>
+
+    {
+      events.length > 0 && (
+        <section class="sheet" aria-labelledby="events">
+          <h2 id="events">Messages from the bank that match no payment</h2>
+          <table>
+            <thead><tr><th scope="col">Event</th><th scope="col">Received</th><th scope="col">Says</th><th scope="col" class="num">Amount</th></tr></thead>
+            <tbody>
+              {events.map((e) => (
+                <tr><td><code>{e.event_id}</code></td><td>{at(e.received_at)}</td><td>{e.type}</td><td class="num">{e.amount ? formatMoney(Number(e.amount)) : '–'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )
+    }
+
+    {
+      undecided.length > 0 && (
+        <section class="sheet" aria-labelledby="undecided">
+          <h2 id="undecided">Payments the bank has not decided on</h2>
+          <p class="soft">Usually a buyer who closed the bank’s page. The bank is asked again by itself, less and less often. After about three days it is told to close the page, and the payment ends.</p>
+          <table>
+            <thead><tr><th scope="col">Order</th><th scope="col">Since</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Times asked</th></tr></thead>
+            <tbody>
+              {undecided.map((p) => (
+                <tr><th scope="row">{p.reference}</th><td>{at(p.created_at)}</td><td class="num">{formatMoney(p.amount_minor)}</td><td class="num">{p.checks}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )
+    }
+
+    <section class="sheet" aria-labelledby="takings">
+      <h2 id="takings">Takings</h2>
+      <div class="scroll" tabindex="0" role="group" aria-labelledby="takings">
+        <table>
+          <thead><tr><th scope="col">Performance</th><th scope="col">Start</th><th scope="col" class="num">Tickets</th><th scope="col" class="num">Online</th><th scope="col" class="num">Card</th><th scope="col" class="num">Cash</th><th scope="col" class="num">Refunds</th><th scope="col" class="num">Kept</th></tr></thead>
+          <tbody>
+            {
+              perPerformance.map((t) => (
+                <tr>
+                  <th scope="row"><a href={`/staff/performances/${t.performance_id}`}>{t.title}</a></th>
+                  <td>{at(t.starts_at)}</td>
+                  <td class="num">{t.tickets}</td>
+                  <td class="num">{formatMoney(t.online)}</td>
+                  <td class="num">{formatMoney(t.card)}</td>
+                  <td class="num">{formatMoney(t.cash)}</td>
+                  <td class="num">{formatMoney(t.refunded)}</td>
+                  <td class="num">{formatMoney(t.online + t.card + t.cash - t.refunded)}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">All of the above</th>
+              <td class="num">{sum((t) => t.tickets)}</td>
+              <td class="num">{formatMoney(sum((t) => t.online))}</td>
+              <td class="num">{formatMoney(sum((t) => t.card))}</td>
+              <td class="num">{formatMoney(sum((t) => t.cash))}</td>
+              <td class="num">{formatMoney(sum((t) => t.refunded))}</td>
+              <td class="num">{formatMoney(sum((t) => t.online + t.card + t.cash - t.refunded))}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  </main>
+</Staff>

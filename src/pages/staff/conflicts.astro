@@ -1,0 +1,55 @@
+---
+import Staff from '../../layouts/Staff.astro';
+import { formatDayShort, formatTime } from '../../lib/time.ts';
+import { isUuid } from '../../lib/uuid.ts';
+import { plural, REASONS } from '../../lib/words.ts';
+import { pool } from '../../server/app.ts';
+import { listConflicts } from '../../server/door.ts';
+import { getVenue } from '../../server/performances.ts';
+
+const asked = Astro.url.searchParams.get('performance') ?? '';
+const [{ time_zone }, conflicts] = await Promise.all([
+  getVenue(pool),
+  listConflicts(pool, isUuid(asked) ? asked : undefined),
+]);
+const time = (iso: string) => {
+  const d = new Date(iso);
+  return `${formatTime(d, time_zone)}:${String(d.getSeconds()).padStart(2, '0')}`;
+};
+const skew = (ms: number) =>
+  Math.abs(ms) < 5_000 ? 'right' : `${plural(Math.round(Math.abs(ms) / 1000), 'second')} ${ms > 0 ? 'fast' : 'slow'}`;
+---
+
+<Staff title="Door conflicts">
+  <main>
+    <h1>Door conflicts</h1>
+    <p>
+      Tickets that let in more people than they should have. It happens when two phones without a connection scan the same ticket, or when a ticket is
+      refunded after a phone last fetched its list. The report cannot say which guest was the real one: check the seat.
+    </p>
+    {conflicts.length === 0 && <p class="notice" role="status">No conflicts. Phones that still hold unsent scans may add some.</p>}
+    {
+      conflicts.map((c) => (
+        <section class="sheet" aria-labelledby={`c-${c.number}`}>
+          <h2 id={`c-${c.number}`}>{c.seat}, ticket {c.number}</h2>
+          <p>
+            {c.title}, {formatDayShort(c.starts_at, time_zone)} {formatTime(c.starts_at, time_zone)}
+            {c.status === 'void' && <span class="tag bad">void since {c.voided_at && formatTime(c.voided_at, time_zone)}: {REASONS[c.void_reason ?? '']?.toLowerCase()}</span>}
+          </p>
+          <div class="scroll" tabindex="0" role="group" aria-label={`People let in with ticket ${c.number}`}>
+            <table>
+              <thead><tr><th scope="col">Let in at</th><th scope="col">Phone</th><th scope="col">By</th><th scope="col">Connection</th><th scope="col">Phone’s clock</th><th scope="col">Reached the server</th></tr></thead>
+              <tbody>
+                {c.scans.map((s) => (
+                  <tr>
+                    <td>{time(s.at)}</td><td>{s.device}</td><td>{s.by}</td><td>{s.offline ? 'offline' : 'online'}</td><td>{skew(s.skew_ms)}</td><td>{time(s.received)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))
+    }
+  </main>
+</Staff>

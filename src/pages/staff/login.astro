@@ -1,0 +1,49 @@
+---
+import { actions } from 'astro:actions';
+import Staff from '../../layouts/Staff.astro';
+import { errorText } from '../../lib/words.ts';
+import { demoPassword } from '../../server/app.ts';
+
+const result = Astro.getActionResult(actions.staff.logIn);
+if (result?.data) return Astro.redirect(result.data.next, 303);
+if (Astro.getActionResult(actions.staff.logOut)?.data) return Astro.redirect('/staff/login', 303);
+const next = Astro.url.searchParams.get('next') ?? '';
+const problem = errorText(result?.error);
+---
+
+<Staff title="Log in">
+  <main class="login">
+    <form method="POST" action={actions.staff.logIn} class="sheet">
+      <h1>Staff of Tansy Street Theatre</h1>
+      {problem && <p class="notice bad" role="alert">{problem}</p>}
+      <input type="hidden" name="next" value={next} />
+      <label class="field"><span>Login</span><input name="login" autocomplete="username" autocapitalize="none" required /></label>
+      <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required /></label>
+      <button>Log in</button>
+    </form>
+    {
+      demoPassword && (
+        <section class="sheet" aria-labelledby="demo">
+          <h2 id="demo">This is a demonstration</h2>
+          <p>The theatre is invented and no money moves. Try each role; the password is the same for all three.</p>
+          <table>
+            <thead><tr><th scope="col">Login</th><th scope="col">What it can do</th></tr></thead>
+            <tbody>
+              <tr><td><code>boxoffice</code></td><td>sell and refund at the counter</td></tr>
+              <tr><td><code>admin</code></td><td>performances, prices, moving and cancelling</td></tr>
+              <tr><td><code>door</code></td><td>check tickets, also without a connection</td></tr>
+            </tbody>
+          </table>
+          <p>Password: <code>{demoPassword}</code></p>
+        </section>
+      )
+    }
+  </main>
+</Staff>
+
+<style>
+  .login {
+    max-inline-size: 30rem;
+    margin: 8vh auto 0;
+  }
+</style>

@@ -1,0 +1,12 @@
+/* The site fades from page to page. These pages say yes to that and then do not move: a browser reports a one-sided wish as an error. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}

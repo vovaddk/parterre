@@ -1,0 +1,28 @@
+---
+/*
+ * The one personal thing on pages that are the same for everybody. It arrives
+ * on its own (server:defer), so the page around it can come from the cache.
+ */
+import { formatTime } from '../lib/time.ts';
+import { plural } from '../lib/words.ts';
+import { pool } from '../server/app.ts';
+import { orderSeats } from '../server/orders.ts';
+import { getVenue } from '../server/performances.ts';
+import { isRunning, rememberedOrders } from '../server/visitor.ts';
+
+const running = (await rememberedOrders(pool, Astro.cookies)).filter(({ order }) => isRunning(order));
+const { time_zone } = await getVenue(pool);
+const held = await Promise.all(
+  running.map(async ({ token, order }) => ({ token, until: order.hold_until as Date, seats: (await orderSeats(pool, order.id)).length })),
+);
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<a href="/orders">Your orders</a>
+{
+  held.map((h) => (
+    <a class="held" href={`/orders/${h.token}`}>
+      {plural(h.seats, 'seat')} held for you until {formatTime(h.until, time_zone)}
+    </a>
+  ))
+}

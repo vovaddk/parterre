@@ -1,0 +1,159 @@
+---
+import { actions } from 'astro:actions';
+import Qr from '../../../components/Qr.astro';
+import Staff from '../../../layouts/Staff.astro';
+import { formatMoney } from '../../../lib/money.ts';
+import { formatDay, formatTime } from '../../../lib/time.ts';
+import { isUuid } from '../../../lib/uuid.ts';
+import { REASONS, refundState } from '../../../lib/words.ts';
+import { pool, ticketCode } from '../../../server/app.ts';
+import { one } from '../../../server/db.ts';
+import { lastResult } from '../../../server/flash.ts';
+import { orderRefunds, orderTickets } from '../../../server/orders.ts';
+import { getPerformance, getVenue } from '../../../server/performances.ts';
+
+const id = Astro.params.id ?? '';
+const { redirect, problem, notice } = await lastResult(Astro, [actions.staff.refund, actions.staff.handBack]);
+if (redirect) return redirect;
+
+const order = isUuid(id)
+  ? await one<{ reference: string; status: string; channel: string; performance_id: string; buyer_name: string | null; buyer_email: string | null; total_minor: number; method: string | null }>(
+      pool,
+      `select reference, status, channel, performance_id, buyer_name, buyer_email, total_minor,
+              (select method from payment where order_id = o.id and status = 'succeeded' limit 1) as method
+         from sale_order o where id = $1`,
+      [id],
+    )
+  : undefined;
+if (!order) return new Response('There is no such order.', { status: 404 });
+const [performance, tickets, refunds, venue] = await Promise.all([
+  getPerformance(pool, order.performance_id),
+  orderTickets(pool, id),
+  orderRefunds(pool, id),
+  getVenue(pool),
+]);
+if (!performance) return new Response('There is no such order.', { status: 404 });
+const when = `${formatDay(performance.starts_at, venue.time_zone)}, ${formatTime(performance.starts_at, venue.time_zone)}`;
+const codes = await Promise.all(
+  tickets.map((t) =>
+    t.status === 'valid'
+      ? ticketCode({ ticketId: t.id, performanceId: performance.id, seat: `${t.section} ${t.row_label}${t.seat_number}` })
+      : '',
+  ),
+);
+const refundable = tickets.some((t) => t.status === 'valid' && !t.used) && performance.starts_at > new Date();
+const owed = refunds.filter((r) => r.at_counter && r.status === 'requested');
+---
+
+<Staff title={`Order ${order.reference}`}>
+  <main class="two">
+    <div class="stack">
+      {notice && <p class="notice no-print" role="status">{notice}</p>}
+      {problem && <p class="notice bad no-print" role="alert">{problem}</p>}
+      <h1>Order {order.reference}</h1>
+      <p>
+        {performance.title}, {when}
+        {performance.status === 'cancelled' && <span class="tag bad">cancelled</span>}
+      </p>
+      <ul class="tickets">
+        {
+          tickets.map((t, i) => (
+            <li class:list={['sheet', { void: t.status === 'void' }]}>
+              {codes[i] && <Qr text={codes[i]} label={`QR code of ticket ${t.number}`} />}
+              <div>
+                <h2>{t.section} {t.row_label}{t.seat_number}</h2>
+                <p>{performance.title}</p>
+                <p>{when}</p>
+                <p>{t.number}, {formatMoney(t.price_minor)}</p>
+                {t.status === 'void' && <p class="tag bad">void: {REASONS[t.void_reason ?? '']?.toLowerCase()}</p>}
+                {t.used && <p class="tag good">used at the door</p>}
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      {tickets.length === 0 && <p class="soft">No tickets were issued for this order. Its state is “{order.status}”.</p>}
+    </div>
+    <div class="stack no-print">
+      <section class="sheet" aria-labelledby="buyer">
+        <h2 id="buyer">Buyer</h2>
+        <p>{order.buyer_name ?? 'No name given'}<br /><span class="soft">{order.buyer_email}</span></p>
+        <p>{order.channel === 'online' ? 'Paid online' : `Paid at the counter${order.method ? ` by ${order.method}` : ''}`}, {formatMoney(order.total_minor)}</p>
+        <button type="button" class="quiet" data-print>Print tickets</button>
+      </section>
+      {
+        owed.length > 0 && (
+          <section class="sheet" aria-labelledby="owed">
+            <h2 id="owed">Money to hand back</h2>
+            {owed.map((r) => (
+              <form method="POST" action={actions.staff.handBack}>
+                <input type="hidden" name="refund" value={r.id} />
+                <p>{formatMoney(r.amount_minor)}, {order.method === 'card' ? 'on the card terminal' : 'in cash'}. {REASONS[r.reason]}.</p>
+                <button>{formatMoney(r.amount_minor)} has been handed back</button>
+              </form>
+            ))}
+            <p class="soft">Take the printed tickets, give the money, then press the button. The history keeps your name.</p>
+          </section>
+        )
+      }
+      {
+        refundable && (
+          <section class="sheet" aria-labelledby="refund">
+            <h2 id="refund">Refund</h2>
+            <form method="POST" action={actions.staff.refund}>
+              <input type="hidden" name="order" value={id} />
+              {tickets.filter((t) => t.status === 'valid' && !t.used).map((t) => (
+                <label class="check">
+                  <input type="checkbox" name="ticket" value={t.id} />
+                  {t.section} {t.row_label}{t.seat_number}, {formatMoney(t.price_minor)}
+                </label>
+              ))}
+              <button class="danger">Refund the ticked tickets</button>
+              <p class="soft">The seats go back on sale at once.</p>
+            </form>
+          </section>
+        )
+      }
+      {
+        refunds.length > 0 && (
+          <section class="sheet" aria-labelledby="refunds">
+            <h2 id="refunds">Refunds</h2>
+            <table>
+              <tbody>
+                {refunds.map((r) => (
+                  <tr><td>{REASONS[r.reason]}</td><td class="num">{formatMoney(r.amount_minor)}</td><td>{refundState(r)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )
+      }
+    </div>
+  </main>
+</Staff>
+
+<style>
+  .stack {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .tickets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  }
+  .tickets li {
+    grid-template-columns: 8rem 1fr;
+    break-inside: avoid;
+  }
+  .void {
+    grid-template-columns: 1fr;
+    color: var(--soft);
+  }
+</style>
+<script>
+  document.querySelector('[data-print]')?.addEventListener('click', () => print());
+</script>

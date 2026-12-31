@@ -1,0 +1,67 @@
+---
+import '../../styles/door.css';
+import { actions } from 'astro:actions';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#10171b" />
+    <title>Check tickets · Tansy Street Theatre</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main>
+      <p id="link" data-state="online"><span id="link-text" role="status">Connecting</span> <a id="link-login" href="/staff/login?next=/door" hidden>Log in</a></p>
+      <noscript><p class="problem">Checking tickets needs JavaScript.</p></noscript>
+
+      <form id="setup">
+        <h1>Check tickets</h1>
+        <label>Performance <select id="performance" required></select></label>
+        <label>Name of this phone <input id="device" required maxlength="40" placeholder="Main doors" autocomplete="off" /></label>
+        <button>Fetch the ticket list</button>
+        <p id="setup-problem" class="problem" role="alert"></p>
+        <p>Do this while there is a connection. After that the phone can check tickets on its own.</p>
+      </form>
+
+      <section id="work" hidden aria-labelledby="title">
+        <header>
+          <h1 id="title"></h1>
+          <p><span id="starts"></span> <button type="button" id="change" class="plain">Change</button></p>
+        </header>
+        <p id="inside"></p>
+        <video id="view" hidden muted playsinline></video>
+        <button type="button" id="camera">Turn the camera on</button>
+        <p id="camera-problem" class="problem" role="alert" hidden>The camera did not start. Allow it for this site in the browser, or type the ticket number.</p>
+        <form id="by-number">
+          <label>Ticket number <input id="number" required autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" /></label>
+          <button>Check</button>
+        </form>
+        <details id="clashes" open hidden>
+          <summary>Let in here, but should not have been</summary>
+          <ul id="clash-list"></ul>
+        </details>
+        <p class="soft"><span id="list-age"></span></p>
+      </section>
+
+      <footer class="soft">
+        <p id="offline-ready">Saving this page for use without a connection…</p>
+        <p><a href="/staff/conflicts">Door conflicts</a></p>
+        <form id="log-out" method="POST" action={`/staff/login${actions.staff.logOut}`}><button class="plain">Log out and clear this phone</button></form>
+      </footer>
+    </main>
+
+    <div id="verdict" role="alertdialog" aria-modal="true" aria-labelledby="verdict-word" aria-describedby="verdict-seat verdict-why" hidden>
+      <p id="verdict-word"></p>
+      <p id="verdict-seat"></p>
+      <p id="verdict-why"></p>
+      <button type="button" id="next">Next guest</button>
+    </div>
+    <script>
+      import '../../client/door/app.ts';
+    </script>
+  </body>
+</html>

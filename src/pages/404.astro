@@ -1,0 +1,12 @@
+---
+import Site from '../layouts/Site.astro';
+Astro.response.status = 404;
+---
+
+<Site title="Not found" secret>
+  <article class="read">
+    <h1>There is nothing at this address</h1>
+    <p>If you followed a link to an order, check that it was copied whole: it ends with 32 letters and digits.</p>
+    <p><a href="/">See what is on</a> or <a href="/orders">find your orders</a>.</p>
+  </article>
+</Site>

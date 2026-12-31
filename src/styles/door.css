@@ -1,0 +1,197 @@
+@import "@fontsource-variable/archivo/wdth.css";
+@import "./no-fade.css";
+
+/* Used standing up, one-handed, in a dim foyer: dark, large, one column. */
+:root {
+  color-scheme: dark;
+  --ink: #f2f6f7;
+  --soft: #a9b8bf;
+  --room: #10171b;
+  --field: #1c262c;
+  --line: #55666f;
+  --act: #ffc933;
+  accent-color: var(--act);
+  scrollbar-color: var(--line) var(--room);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--room);
+  color: var(--ink);
+  font: 400 1.125rem / 1.4 "Archivo Variable", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: var(--act);
+  color: var(--room);
+}
+:focus-visible {
+  outline: 3px solid var(--act);
+  outline-offset: 3px;
+}
+main {
+  max-inline-size: 32rem;
+  margin-inline: auto;
+  padding: 0 1rem 1.5rem;
+  display: grid;
+  gap: 1.25rem;
+}
+h1,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+a {
+  color: inherit;
+}
+form,
+section {
+  display: grid;
+  gap: 1rem;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+input,
+select {
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  inline-size: 100%;
+  min-block-size: 3.25rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  caret-color: var(--act);
+}
+input::placeholder {
+  color: var(--soft);
+}
+button {
+  font: inherit;
+  font-weight: 650;
+  min-block-size: 3.25rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--act);
+  color: var(--room);
+  cursor: pointer;
+}
+button.plain {
+  min-block-size: 2.75rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--line);
+  font-weight: 500;
+}
+#link {
+  margin-inline: -1rem;
+  padding: 0.6rem 1rem;
+  background: #17442b;
+}
+#link[data-state="offline"] {
+  background: #5b3f00;
+}
+#link[data-state="login"] {
+  background: #6d1f19;
+}
+#work header p {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+#inside {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+video {
+  inline-size: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+}
+#by-number {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.75rem;
+}
+#number {
+  text-transform: uppercase;
+}
+.problem:not(:empty) {
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: #6d1f19;
+}
+.soft {
+  color: var(--soft);
+  font-size: 1rem;
+}
+footer {
+  display: grid;
+  gap: 0.75rem;
+  border-block-start: 1px solid var(--field);
+  padding-block-start: 1rem;
+}
+summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+#verdict {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  text-align: center;
+  color: #fff;
+}
+#verdict[data-result="in"] {
+  background: #0b6b35;
+}
+#verdict[data-result="stop"] {
+  background: #a81c15;
+}
+#verdict-word {
+  font-size: clamp(4.5rem, 24vw, 9rem);
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 0.95;
+}
+#verdict-seat {
+  font-size: 2.25rem;
+  font-weight: 650;
+}
+#verdict-why {
+  font-size: 1.375rem;
+  max-inline-size: 26ch;
+}
+#next {
+  position: absolute;
+  inset-inline: 1.25rem;
+  inset-block-end: 1.25rem;
+  min-block-size: 4.5rem;
+  background: #fff;
+  color: #10171b;
+}
+#next:focus-visible {
+  outline-color: #fff;
+}

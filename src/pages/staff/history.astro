@@ -1,0 +1,117 @@
+---
+import Staff from '../../layouts/Staff.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDayShort, formatTime } from '../../lib/time.ts';
+import { pool } from '../../server/app.ts';
+import { changes, HISTORY_PAGE, readHistory } from '../../server/ledger.ts';
+import { getVenue } from '../../server/performances.ts';
+
+const TABLES: Record<string, string> = {
+  performance: 'Performance',
+  zone_price: 'Price',
+  claim: 'Seat off sale',
+  sale_order: 'Order',
+  payment: 'Payment',
+  ticket: 'Ticket',
+  refund: 'Refund',
+  house_seat: 'Seat zone',
+  staff: 'Staff account',
+};
+const OPS: Record<string, string> = { INSERT: 'added', UPDATE: 'changed', DELETE: 'removed' };
+
+const ask = Astro.url.searchParams;
+const table = ask.get('table') || undefined;
+const key = ask.get('key')?.trim().slice(0, 60) || undefined;
+const actor = ask.get('actor')?.trim().slice(0, 60) || undefined;
+const before = /^\d{1,15}$/.test(ask.get('before') ?? '') ? Number(ask.get('before')) : undefined;
+const [{ time_zone }, rows] = await Promise.all([getVenue(pool), readHistory(pool, { table, key, actor, before })]);
+const older = new URLSearchParams(ask);
+older.set('before', String(rows.at(-1)?.id ?? ''));
+/** Ids by their first eight characters, pence as money, instants by the theatre's clock. */
+const show = (field: string, value: string): string => {
+  if (field.endsWith('_minor')) return formatMoney(Number(value));
+  if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(value)) return value.slice(0, 8);
+  if (/^\d{4}-\d\d-\d\dT\d\d:/.test(value)) return `${formatDayShort(new Date(value), time_zone)}, ${formatTime(new Date(value), time_zone)}`;
+  return value;
+};
+const seconds = new Intl.DateTimeFormat('en-GB', { timeZone: time_zone, second: '2-digit' });
+---
+
+<Staff title="History">
+  <main>
+    <h1>History</h1>
+    <p class="soft">The database writes this by itself. Nobody can change it from the application, administrators included. Names and emails of buyers are left out.</p>
+    <form method="GET" class="across">
+      <label class="field"><span>What</span>
+        <select name="table">
+          <option value="">Everything</option>
+          {Object.entries(TABLES).map(([id, name]) => <option value={id} selected={id === table}>{name}</option>)}
+        </select>
+      </label>
+      <label class="field"><span>Who</span><input name="actor" value={actor} placeholder="staff:admin" /></label>
+      <label class="field"><span>Record id</span><input name="key" value={key} /></label>
+      <button>Show</button>
+    </form>
+    <div class="scroll" tabindex="0" role="group" aria-label="History">
+      <table>
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Change</th></tr></thead>
+        <tbody>
+          {
+            rows.map((r) => (
+              <tr>
+                <td class="when">{formatDayShort(r.at, time_zone)}, {formatTime(r.at, time_zone)}:{seconds.format(r.at).padStart(2, '0')}</td>
+                <td>{r.actor}</td>
+                <td>{TABLES[r.table_name] ?? r.table_name} {OPS[r.op]}<br /><a class="key" href={`?key=${encodeURIComponent(r.row_key)}`}>{r.row_key.slice(0, 8)}</a></td>
+                <td>
+                  <dl>
+                    {changes(r).map((c) => (
+                      <div>
+                        <dt>{c.field.replace(/_(minor|id)$/, '').replaceAll('_', ' ')}</dt>
+                        <dd>{c.from !== undefined && <><del>{show(c.field, c.from)}</del>{' '}</>}{c.to !== undefined && <ins>{show(c.field, c.to)}</ins>}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+    {rows.length === 0 && <p class="soft">Nothing matches.</p>}
+    {rows.length === HISTORY_PAGE && <p><a href={`?${older}`}>Older</a></p>}
+  </main>
+</Staff>
+
+<style>
+  .when {
+    white-space: nowrap;
+  }
+  .key {
+    font-size: 0.8125rem;
+  }
+  dl {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  dl > div {
+    display: flex;
+    gap: 0.35rem;
+  }
+  dt {
+    color: var(--soft);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  del {
+    color: var(--bad);
+  }
+  ins {
+    text-decoration: none;
+    font-weight: 550;
+  }
+</style>

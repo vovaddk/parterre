@@ -1,0 +1,168 @@
+---
+import { actions } from 'astro:actions';
+import HallGlow from '../../components/HallGlow.astro';
+import Qr from '../../components/Qr.astro';
+import Site from '../../layouts/Site.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDay, formatTime } from '../../lib/time.ts';
+import { errorText, plural, REASONS, refundState } from '../../lib/words.ts';
+import { bank, pool, ticketCode } from '../../server/app.ts';
+import { findOrderByToken } from '../../server/holds.ts';
+import { lastPayment, orderRefunds, orderSeats, orderTickets } from '../../server/orders.ts';
+import { checkOrderPayment } from '../../server/payments/checkout.ts';
+import { getPerformance, getVenue } from '../../server/performances.ts';
+import { isRunning } from '../../server/visitor.ts';
+
+const token = Astro.params.token ?? '';
+const [paying, giving, returning] = [Astro.getActionResult(actions.pay), Astro.getActionResult(actions.giveUp), Astro.getActionResult(actions.refundMoved)];
+if (paying?.data) return Astro.redirect(paying.data.url, 303);
+if (giving?.data) return Astro.redirect(`/performances/${giving.data.performance}`, 303);
+if (returning?.data) return Astro.redirect(`/orders/${token}`, 303);
+const problem = errorText(paying?.error ?? giving?.error ?? returning?.error);
+
+const back = Astro.url.searchParams.has('paid');
+let order = await findOrderByToken(pool, token);
+if (!order) return Astro.rewrite('/404');
+if (back && (await lastPayment(pool, order.id))?.status === 'pending') {
+  // The buyer may be faster than the bank's message, so ask the bank. If it does not answer, the page says "waiting".
+  await checkOrderPayment(pool, bank, order.id).catch((e) => console.error('bank did not answer:', e.message));
+  order = (await findOrderByToken(pool, token)) ?? order;
+}
+const [performance, seats, tickets, refunds, payment, { time_zone }] = await Promise.all([
+  getPerformance(pool, order.performance_id),
+  orderSeats(pool, order.id),
+  orderTickets(pool, order.id),
+  orderRefunds(pool, order.id),
+  lastPayment(pool, order.id),
+  getVenue(pool),
+]);
+if (!performance) return Astro.rewrite('/404');
+
+const running = isRunning(order);
+const waiting = back && payment?.status === 'pending';
+const valid = tickets.filter((t) => t.status === 'valid');
+const codes = new Map(
+  await Promise.all(
+    valid.map(async (t) => [t.id, await ticketCode({ ticketId: t.id, performanceId: performance.id, seat: `${t.section} ${t.row_label}${t.seat_number}` })] as const),
+  ),
+);
+const upcoming = performance.starts_at > new Date();
+const movedSince = performance.moved_at && performance.moved_at > order.created_at && performance.status === 'on_sale';
+const when = `${formatDay(performance.starts_at, time_zone)}, ${formatTime(performance.starts_at, time_zone)}`;
+const lit = tickets.length ? tickets.filter((t) => t.status === 'valid').map((t) => t.seat_id) : seats.map((s) => s.seat_id);
+const title =
+  valid.length ? plural(valid.length, 'ticket')
+  : tickets.length ? 'These tickets are no longer valid'
+  : waiting ? 'Waiting for the bank'
+  : running ? `${plural(seats.length, 'seat')} held for you`
+  : refunds.length ? 'You are getting your money back'
+  : order.release_reason === 'given_up' ? 'You let these seats go'
+  : 'The ten minutes are over';
+---
+
+<Site title={title} hue={performance.hue} secret>
+  <div class:list={['order', { tickets: tickets.length > 0 }]}>
+    <div class="about">
+      <h1>{title}</h1>
+      <p class="date">{performance.title}<span>{when}</span></p>
+      {problem && <p class="notice bad" role="alert">{problem}</p>}
+      {performance.status === 'cancelled' && <p class="notice">This performance has been cancelled. You do not need to do anything: the money goes back the way it came.</p>}
+      {
+        movedSince && performance.moved_from && (
+          <p class="notice">The performance has moved. It was to begin on {formatDay(performance.moved_from, time_zone)}, {formatTime(performance.moved_from, time_zone)}. {valid.length > 0 && 'Your tickets are valid for the new time.'} {performance.note}</p>
+        )
+      }
+      {
+        refunds.map((r) => (
+          <p class="notice">
+            {formatMoney(r.amount_minor)} {r.status === 'succeeded' ? 'has gone back to you' : r.status === 'failed' ? 'is owed to you. The bank has refused it for now, and the theatre has been told' : 'is on its way back to you'}. {REASONS[r.reason]}.
+            <span class="dim">State: {refundState(r)}.</span>
+          </p>
+        ))
+      }
+    </div>
+
+    {
+      tickets.length > 0 ? (
+        <>
+          <div>
+          <ul class="stubs">
+            {tickets.map((t) => (
+              <li class:list={{ void: t.status === 'void' }}>
+                {t.status === 'valid' ? <Qr text={codes.get(t.id) as string} label={`Code of ticket ${t.number}`} /> : <p class="gone">Not valid</p>}
+                <div>
+                  <h2>{t.section} {t.row_label}{t.seat_number}</h2>
+                  <p>{performance.title}<br />{when}</p>
+                  <p>{t.number}<br />{formatMoney(t.price_minor)}{t.used && ', used at the door'}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {lit.length > 0 && <figure class="where no-print"><HallGlow seats={lit} hue={performance.hue} /><figcaption>Your seats in the hall. The stage is at the top.</figcaption></figure>}
+          </div>
+          <div class="side no-print">
+            <p>Order {order.reference}, {order.buyer_name}. Keep the address of this page: it is your ticket. No email was sent, because this theatre is invented.</p>
+            <button type="button" class="plain" data-print hidden>Print</button>
+            {movedSince && upcoming && valid.length > 0 && (
+              <form method="POST" action={actions.refundMoved}>
+                <input type="hidden" name="token" value={token} />
+                <p>The new time does not suit you? All {plural(valid.length, 'ticket')} can be returned here until the start.</p>
+                <button class="plain">Return the tickets and get {formatMoney(valid.reduce((n, t) => n + t.price_minor, 0))} back</button>
+              </form>
+            )}
+            {upcoming && valid.length > 0 && !movedSince && <p class="dim">The box office can refund tickets until the performance begins. It needs the order number.</p>}
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+          <table class="bill">
+            <caption>Your seats</caption>
+            <tbody>
+              {seats.map((s) => <tr><th scope="row">{s.section} {s.row_label}{s.number}</th><td>{formatMoney(s.price_minor)}</td></tr>)}
+            </tbody>
+            <tfoot><tr><th scope="row">Together</th><td>{formatMoney(order.total_minor)}</td></tr></tfoot>
+          </table>
+          {(running || waiting) && <figure class="where"><HallGlow seats={lit} hue={performance.hue} /><figcaption>Your seats in the hall. The stage is at the top.</figcaption></figure>}
+          </div>
+          <div class="side">
+            {waiting ? (
+              <div data-waiting>
+                <p role="status">The bank has not told us yet how the payment went. This usually takes a few seconds, and this page looks again by itself.</p>
+                <p><a href={`/orders/${token}?paid`}>Look again now</a></p>
+                <p class="dim">Do not pay twice. If the payment went through after your ten minutes, you get the seats if they are still free, and otherwise all of your money back.</p>
+              </div>
+            ) : running ? (
+              <>
+                {payment?.status === 'failed' && <p class="notice bad" role="alert">The bank declined the payment. Nothing was charged. You can try again while the seats are held.</p>}
+                <p class="clock" data-until={order.hold_until?.toISOString()} data-now={new Date().toISOString()}>
+                  <span data-left>Held until {formatTime(order.hold_until as Date, time_zone)}</span>
+                </p>
+                <p class="unseen" role="status" data-warn></p>
+                <form method="POST" action={actions.pay} class="pay">
+                  <input type="hidden" name="token" value={token} />
+                  <label>Name for the tickets <input name="name" autocomplete="name" required maxlength="100" value={order.buyer_name} /></label>
+                  <label>Email <input name="email" type="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="An address like name@example.com" autocomplete="email" required maxlength="200" value={order.buyer_email} /></label>
+                  <button class="go">Pay {formatMoney(order.total_minor)}</button>
+                </form>
+                <form method="POST" action={actions.giveUp}>
+                  <input type="hidden" name="token" value={token} />
+                  <button class="plain">Let the seats go</button>
+                </form>
+              </>
+            ) : (
+              <>
+                {refunds.length === 0 && <p>Nothing was charged for this order.{payment?.status === 'pending' && ' If you approve the payment at the bank now, you get the seats if they are still free, and otherwise all of your money back.'}</p>}
+                {performance.status === 'on_sale' && upcoming && <p><a class="button go" href={`/performances/${performance.id}`}>Choose seats again</a></p>}
+              </>
+            )}
+          </div>
+        </>
+      )
+    }
+  </div>
+</Site>
+
+<script>
+  import '../../client/order.ts';
+</script>

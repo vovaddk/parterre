@@ -1,0 +1,129 @@
+---
+import { actions } from 'astro:actions';
+import PriceFields from '../../../components/PriceFields.astro';
+import SeatMap from '../../../components/SeatMap.astro';
+import StartFields from '../../../components/StartFields.astro';
+import Staff from '../../../layouts/Staff.astro';
+import { formatMoney } from '../../../lib/money.ts';
+import { formatDay, formatTime, toLocalInput, zoneAbbreviation } from '../../../lib/time.ts';
+import { plural } from '../../../lib/words.ts';
+import { pool } from '../../../server/app.ts';
+import { lastResult } from '../../../server/flash.ts';
+import { getHouse, getPerformance, getVenue } from '../../../server/performances.ts';
+import { canStillCancel } from '../../../server/rules.ts';
+
+const { redirect, problem, notice } = await lastResult(Astro, [
+  actions.staff.prices,
+  actions.staff.block,
+  actions.staff.move,
+  actions.staff.cancel,
+]);
+if (redirect) return redirect;
+
+const p = await getPerformance(pool, Astro.params.id ?? '');
+if (!p) return new Response('There is no such performance.', { status: 404 });
+const [{ time_zone }, house] = await Promise.all([getVenue(pool), getHouse(pool, p.id)]);
+const prices = Object.fromEntries(house.map((s) => [s.zone, s.price_minor]));
+const sold = house.filter((s) => s.state === 'sale');
+const count = (state: string) => house.filter((s) => s.state === state).length;
+const when = (d: Date) => `${formatDay(d, time_zone)}, ${formatTime(d, time_zone)} ${zoneAbbreviation(d, time_zone)}`;
+const upcoming = p.status === 'on_sale' && p.starts_at > new Date();
+const cancellable = p.status === 'on_sale' && canStillCancel(p.starts_at, new Date());
+---
+
+<Staff title={p.title}>
+  <main class="two">
+    <div class="stack">
+      {notice && <p class="notice" role="status">{notice}</p>}
+      {problem && <p class="notice bad" role="alert">{problem}</p>}
+      <div>
+        <h1>{p.title}</h1>
+        <p>
+          {when(p.starts_at)}
+          {p.status === 'cancelled' && <span class="tag bad">cancelled</span>}
+        </p>
+        {p.moved_from && <p class="soft">Moved from {when(p.moved_from)}</p>}
+        {p.note && <p class="soft">Note for buyers: {p.note}</p>}
+        <p><a href={`/staff/history?key=${p.id}`}>History of this performance</a></p>
+      </div>
+      <p>
+        {sold.length} sold, {count('hold')} being bought, {count('block')} off sale, {count('free')} free of {house.length}
+      </p>
+      <form method="POST" action={actions.staff.block} class="sheet" data-seats>
+        <h2>Seats on and off sale</h2>
+        <p class="legend">
+          {Object.entries(prices).sort().map(([zone, price]) => <span><i class={`z${zone}`} />{zone} {formatMoney(price)}</span>)}
+          <span><i class="off" />off sale</span>
+          <span>outlined: sold</span>
+        </p>
+        <SeatMap house={house} mode="manage" />
+        {
+          upcoming && (
+            <div class="across">
+              <label class="field wide"><span>Reason, for the history</span><input name="note" maxlength="300" placeholder="Sound desk" /></label>
+              <input type="hidden" name="performance" value={p.id} />
+              <button name="do" value="block">Take off sale</button>
+              <button name="do" value="unblock" class="quiet">Put back on sale</button>
+            </div>
+          )
+        }
+      </form>
+    </div>
+    {
+      cancellable && (
+        <div class="stack">
+          {upcoming && <section class="sheet" aria-labelledby="prices">
+            <h2 id="prices">Prices</h2>
+            <form method="POST" action={actions.staff.prices}>
+              <input type="hidden" name="performance" value={p.id} />
+              <PriceFields prices={prices} />
+              <button>Change the prices</button>
+              <p class="soft">Sold tickets and seats that are being bought keep the price they were shown.</p>
+            </form>
+          </section>}
+          {upcoming && <section class="sheet" aria-labelledby="move">
+            <h2 id="move">Move to another time</h2>
+            <form method="POST" action={actions.staff.move} data-keep="move">
+              <input type="hidden" name="performance" value={p.id} />
+              <StartFields value={toLocalInput(p.starts_at, time_zone)} />
+              <label class="field"><span>Note for buyers</span><input name="note" maxlength="300" /></label>
+              <button>Move the performance</button>
+              <p class="soft">Tickets stay valid. {plural(sold.length, 'ticket')} sold so far; those buyers can ask for their money back online.</p>
+            </form>
+          </section>}
+          <section class="sheet" aria-labelledby="cancel">
+            <h2 id="cancel">Cancel</h2>
+            {!upcoming && <p>It has begun. It can be cancelled, and all its tickets refunded, until a day after the start.</p>}
+            <form method="POST" action={actions.staff.cancel}>
+              <input type="hidden" name="performance" value={p.id} />
+              <label class="field"><span>Note for buyers</span><input name="note" maxlength="300" /></label>
+              <label class="check"><input type="checkbox" name="sure" value="true" required /> Refund {plural(sold.length, 'ticket')}, {formatMoney(sold.reduce((sum, s) => sum + s.price_minor, 0))} at today’s prices. This cannot be undone.</label>
+              <button class="danger">Cancel the performance</button>
+            </form>
+          </section>
+        </div>
+      )
+    }
+  </main>
+</Staff>
+
+<style>
+  .stack {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .wide {
+    flex: 1 1 14rem;
+  }
+  .off {
+    background: #f3d9d5;
+    box-shadow: inset 0 0 0 1px var(--bad);
+  }
+</style>
+<script>
+  import { enhanceHall } from '../../../client/seat-grid.ts';
+  import '../../../client/keep-form.ts';
+
+  const hall = document.querySelector<HTMLElement>('[data-hall]');
+  if (hall) enhanceHall(hall);
+</script>

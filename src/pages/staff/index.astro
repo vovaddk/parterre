@@ -1,0 +1,6 @@
+---
+import { HOME } from '../../server/permissions.ts';
+
+const { staff } = Astro.locals;
+return Astro.redirect(staff ? HOME[staff.role] : '/staff/login', 303);
+---

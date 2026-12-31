@@ -1,0 +1,105 @@
+---
+import { actions } from 'astro:actions';
+import SeatMap from '../../components/SeatMap.astro';
+import Site from '../../layouts/Site.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDay, formatTime } from '../../lib/time.ts';
+import { errorText } from '../../lib/words.ts';
+import { pool } from '../../server/app.ts';
+import { orderSeats } from '../../server/orders.ts';
+import { getHouse, getPerformance, getVenue } from '../../server/performances.ts';
+import { HOLD_MINUTES, MAX_SEATS_PER_ORDER, ONLINE_SALES_END_MINUTES } from '../../server/rules.ts';
+import { isRunning, rememberedOrders } from '../../server/visitor.ts';
+
+const result = Astro.getActionResult(actions.hold);
+if (result?.data) return Astro.redirect(`/orders/${result.data.token}`, 303);
+const p = await getPerformance(pool, Astro.params.id ?? '');
+if (!p) return Astro.rewrite('/404');
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const [{ time_zone }, house, orders] = await Promise.all([getVenue(pool), getHouse(pool, p.id), rememberedOrders(pool, Astro.cookies)]);
+const mine = orders.find(({ order }) => order.performance_id === p.id && isRunning(order));
+const mySeats = mine ? (await orderSeats(pool, mine.order.id)).map((s) => `${s.section} ${s.row_label}${s.number}`) : [];
+const zones = [...new Map(house.map((s) => [s.zone, s])).values()].sort((a, b) => a.zone.localeCompare(b.zone));
+const freeIn = (zone: string) => house.filter((s) => s.zone === zone && s.state === 'free').length;
+const minutesLeft = (p.starts_at.getTime() - Date.now()) / 60_000;
+const closed =
+  p.status === 'cancelled' ? 'This performance has been cancelled. Everybody who had a ticket is getting the money back.'
+  : minutesLeft <= 0 ? 'This performance has begun.'
+  : minutesLeft <= ONLINE_SALES_END_MINUTES ? 'Online sales have ended. The box office may still have seats.'
+  : p.free === 0 ? 'Every seat is taken. Seats that somebody is holding come back if they are not paid for, so it is worth looking again in ten minutes.'
+  : undefined;
+const when = `${formatDay(p.starts_at, time_zone)}, ${formatTime(p.starts_at, time_zone)}`;
+const problem = errorText(result?.error);
+---
+
+<Site title={`${p.title}, ${when}`} description={`Choose your seats for ${p.title} on ${when}.`} hue={p.hue}>
+  <form class="choose" method="POST" action={actions.hold} data-choose data-performance={p.id} data-max={MAX_SEATS_PER_ORDER}>
+    <div class="about">
+      <h1><a href={`/plays/${p.production_id}`}>{p.title}</a></h1>
+      <p class="date">
+        {when}
+        {p.moved_from && <span class="was">Moved from {formatDay(p.moved_from, time_zone)}, {formatTime(p.moved_from, time_zone)}</span>}
+      </p>
+      {p.note && <p>{p.note}</p>}
+      {problem && <p class="notice bad" role="alert">{problem}</p>}
+      {
+        mine && (
+          <p class="notice">
+            {mySeats.join(', ')}: held for you until {formatTime(mine.order.hold_until as Date, time_zone)}. <a href={`/orders/${mine.token}`}>Go to payment</a>. If you hold other seats now, these are let go.
+          </p>
+        )
+      }
+      {closed && <p class="notice">{closed}</p>}
+    </div>
+
+    <div class="plan">
+      <div class="pan" data-pan>
+        <SeatMap house={house} mode="sell" />
+      </div>
+    </div>
+
+    <div class="side">
+      <table class="zones">
+        <caption>Prices</caption>
+        <tbody>
+          {zones.map((z) => (
+            <tr>
+              <th scope="row"><i class={`swatch z${z.zone}`} />{z.zone_name}</th>
+              <td>{formatMoney(z.price_minor)}</td>
+              <td class="dim">{freeIn(z.zone)} free</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {
+        !closed && (
+          <>
+            <input type="hidden" name="performance" value={p.id} />
+            <div class="picked" data-picked>
+              <p aria-live="polite" data-names>Tick up to {MAX_SEATS_PER_ORDER} seats on the plan. With a keyboard, move with the arrows and choose with the space bar.</p>
+              <button class="go"><span data-go>Hold these seats for {HOLD_MINUTES} minutes</span></button>
+            </div>
+            <fieldset class="best" data-best>
+              <legend>Or let us choose</legend>
+              <div class="fields">
+                <label>Seats together
+                  <select name="count">{Array.from({ length: MAX_SEATS_PER_ORDER }, (_, i) => <option value={i + 1} selected={i === 1}>{i + 1}</option>)}</select>
+                </label>
+                <label>Where
+                  <select name="zone"><option value="any">Anywhere</option>{zones.map((z) => <option value={z.zone}>{z.zone_name}, {formatMoney(z.price_minor)}</option>)}</select>
+                </label>
+              </div>
+              <button name="pick" value="best" class="plain">Hold the best ones</button>
+            </fieldset>
+          </>
+        )
+      }
+      <p class="dim">Dark seats are taken. Round ones are wheelchair spaces. Row K has no steps.</p>
+    </div>
+  </form>
+</Site>
+
+<script>
+  import '../../client/choose.ts';
+</script>

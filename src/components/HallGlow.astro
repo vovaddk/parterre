@@ -1,0 +1,28 @@
+---
+/*
+ * A small seat plan. The free seats are the corners of one line that is not
+ * drawn; a marker puts a seat on every corner. That keeps 246 seats in under
+ * two kilobytes, and the calendar shows dozens of halls.
+ */
+import { buildSeats } from '../../db/house.ts';
+import { HALL_VIEW } from '../lib/hall.ts';
+
+interface Props {
+  /** One character per seat, 1 for a free one. */
+  house?: string;
+  /** Or the numbers of the seats that should be lit. */
+  seats?: number[];
+  hue: string;
+}
+const { house = '', seats, hue } = Astro.props;
+const points = buildSeats()
+  .filter((s, i) => (seats ? seats.includes(s.id) : house[i] === '1'))
+  .map((s) => `${Math.round(s.x * 10)},${Math.round(s.y * 10)}`)
+  .join(' ');
+const seat = `url(#seat-${hue})`;
+---
+
+<svg class="glow" viewBox={HALL_VIEW} aria-hidden="true" data-glow>
+  <path class="edge" d="M-70-18Q0-13 70-18"></path>
+  <polyline points={points} marker-start={seat} marker-mid={seat} marker-end={seat}></polyline>
+</svg>

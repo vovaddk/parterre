@@ -1,0 +1,22 @@
+---
+import Site from '../layouts/Site.astro';
+import { HOLD_MINUTES, MAX_SEATS_PER_ORDER, ONLINE_SALES_END_MINUTES } from '../server/rules.ts';
+
+Astro.cache.set({ maxAge: 3600 });
+---
+
+<Site title="Your visit" description="Doors, access, refunds and how online tickets work at Tansy Street Theatre.">
+  <article class="read">
+    <h1>Your visit</h1>
+    <h2>On the evening</h2>
+    <p>The doors open 45 minutes before the start. Show the code of each ticket on your phone or on paper; one code lets one person in, once. If your phone dies, tell the person at the door your ticket number.</p>
+    <h2>Getting around</h2>
+    <p>Row K of the stalls has no steps between the street and your seat, and a wheelchair space at each end. The circle is up 31 stairs and there is no lift.</p>
+    <h2>Buying online</h2>
+    <p>Your seats are held for {HOLD_MINUTES} minutes while you pay, up to {MAX_SEATS_PER_ORDER} in one order. Online sales end {ONLINE_SALES_END_MINUTES} minutes before the start. After that the box office sells what is left.</p>
+    <h2>If plans change</h2>
+    <p>The box office refunds tickets until the performance begins. If we move a performance, your tickets stay valid for the new time, and your order page offers the money back instead. If we cancel, the money goes back without your asking.</p>
+    <h2>Your details</h2>
+    <p>We ask for a name and an email address and nothing else. The link to your order is private: whoever has it can see and use the tickets.</p>
+  </article>
+</Site>

@@ -1,0 +1,75 @@
+---
+import { actions } from 'astro:actions';
+import PriceFields from '../../../components/PriceFields.astro';
+import StartFields from '../../../components/StartFields.astro';
+import Staff from '../../../layouts/Staff.astro';
+import { formatDayShort, formatTime, zoneAbbreviation } from '../../../lib/time.ts';
+import { errorText } from '../../../lib/words.ts';
+import { pool } from '../../../server/app.ts';
+import { getVenue, listPerformances, listProductions } from '../../../server/performances.ts';
+
+const result = Astro.getActionResult(actions.staff.create);
+if (result?.data) return Astro.redirect(`/staff/performances/${result.data.id}`, 303);
+const problem = errorText(result?.error);
+
+const past = Astro.url.searchParams.has('past');
+const now = new Date();
+const [{ time_zone }, productions, listed] = await Promise.all([
+  getVenue(pool),
+  listProductions(pool),
+  listPerformances(pool, past ? { from: new Date(now.getTime() - 60 * 86_400_000), to: now, limit: 200 } : { from: new Date(now.getTime() - 4 * 3_600_000), limit: 200 }),
+]);
+const performances = past ? listed.toReversed() : listed;
+---
+
+<Staff title="Performances">
+  <main class="two">
+    <section aria-labelledby="list">
+      <h1 id="list">{past ? 'Past performances' : 'Performances'}</h1>
+      <p><a href={past ? '/staff/performances' : '?past'}>{past ? 'Show what is coming' : 'Show the last 60 days'}</a></p>
+      <div class="scroll" tabindex="0" role="group" aria-labelledby="list">
+        <table>
+          <thead>
+            <tr><th scope="col">Start</th><th scope="col">Play</th><th scope="col" class="num">Taken</th><th scope="col" class="num">Free</th><th scope="col">State</th></tr>
+          </thead>
+          <tbody>
+            {
+              performances.map((p) => (
+                <tr>
+                  <td>{formatDayShort(p.starts_at, time_zone)}, {formatTime(p.starts_at, time_zone)} <span class="soft">{zoneAbbreviation(p.starts_at, time_zone)}</span></td>
+                  <th scope="row"><a href={`/staff/performances/${p.id}`}>{p.title}</a></th>
+                  <td class="num">{p.total - p.free}</td>
+                  <td class="num">{p.free}</td>
+                  <td>
+                    {p.status === 'cancelled' ? <span class="tag bad">cancelled</span> : p.starts_at < now ? <span class="tag">started</span> : p.moved_at ? <span class="tag warn">moved</span> : 'on sale'}
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      {performances.length === 0 && <p class="soft">Nothing here yet.</p>}
+    </section>
+    <section class="sheet" aria-labelledby="new">
+      <h2 id="new">Put a performance on sale</h2>
+      {problem && <p class="notice bad" role="alert">{problem}</p>}
+      <form method="POST" action={actions.staff.create} data-keep="create">
+        <label class="field">
+          <span>Play</span>
+          <select name="production" required>
+            {productions.map((d) => <option value={d.id}>{d.title}, {d.running_minutes} min</option>)}
+          </select>
+        </label>
+        <StartFields />
+        <PriceFields />
+        <button>Put on sale</button>
+        <p class="soft">The hall must be free from an hour before the start until 45 minutes after the end.</p>
+      </form>
+    </section>
+  </main>
+</Staff>
+
+<script>
+  import '../../../client/keep-form.ts';
+</script>

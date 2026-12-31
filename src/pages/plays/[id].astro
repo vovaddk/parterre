@@ -1,0 +1,55 @@
+---
+import HallGlow from '../../components/HallGlow.astro';
+import Site from '../../layouts/Site.astro';
+import { formatMoney } from '../../lib/money.ts';
+import { formatDayShort, formatTime } from '../../lib/time.ts';
+import { pool, siteUrl } from '../../server/app.ts';
+import { getVenue, listPerformances, listProductions } from '../../server/performances.ts';
+
+const play = (await listProductions(pool)).find((p) => p.id === Astro.params.id);
+if (!play) return Astro.rewrite('/404');
+Astro.cache.set({ maxAge: 10, swr: 30, tags: ['programme'] });
+const [{ time_zone, name }, all] = await Promise.all([getVenue(pool), listPerformances(pool, { from: new Date(), limit: 120 })]);
+const performances = all.filter((p) => p.production_id === play.id && p.status === 'on_sale');
+const facts = {
+  '@context': 'https://schema.org',
+  '@graph': performances.slice(0, 20).map((p) => ({
+    '@type': 'TheaterEvent',
+    name: play.title,
+    startDate: p.starts_at.toISOString(),
+    duration: `PT${play.running_minutes}M`,
+    location: { '@type': 'PerformingArtsTheater', name, address: 'Tansy Street (invented)' },
+    offers: {
+      '@type': 'AggregateOffer', priceCurrency: 'GBP', lowPrice: p.from_minor / 100, highPrice: p.to_minor / 100,
+      availability: `https://schema.org/${p.free ? 'InStock' : 'SoldOut'}`, url: new URL(`/performances/${p.id}`, siteUrl).href,
+    },
+  })),
+};
+---
+
+<Site title={play.title} description={play.blurb} hue={play.hue}>
+  <article class="playbill">
+    <h1>{play.title}</h1>
+    <p class="blurb">{play.blurb}</p>
+    <dl>
+      <div><dt>Written by</dt><dd>{play.author}</dd></div>
+      <div><dt>Length</dt><dd>{Math.floor(play.running_minutes / 60)} h {play.running_minutes % 60} min</dd></div>
+      {play.advisory && <div><dt>Good to know</dt><dd>{play.advisory}</dd></div>}
+    </dl>
+  </article>
+  {performances.length === 0 && <p class="intro">No dates are on sale at the moment.</p>}
+  <ul class="dates" aria-label="Dates">
+    {
+      performances.map((p) => (
+        <li>
+          <a class={`showing hue-${p.hue}`} href={`/performances/${p.id}`}>
+            <span class="when">{formatDayShort(p.starts_at, time_zone)}, {formatTime(p.starts_at, time_zone)}</span>
+            <HallGlow house={p.house} hue={p.hue} />
+            <span class="left">{p.free === 0 ? 'sold out' : `${p.free} free`}<span class="range">from {formatMoney(p.from_minor)}</span></span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(facts).replaceAll('<', '\\u003c')} />
+</Site>

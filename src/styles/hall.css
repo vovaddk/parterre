@@ -1,0 +1,55 @@
+/* The seat plan. Positions come from /house.css as --x and --y, in seat widths. */
+.hall {
+  --span: 27.4;
+  --deep: 18;
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: var(--span) / var(--deep);
+  container-type: inline-size;
+}
+.hall .stage {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 26%;
+  margin: 0;
+  text-align: center;
+  font-size: max(0.7rem, 1.6cqi);
+  line-height: 1.5;
+  border-block-end: 0.35cqi solid currentColor;
+  border-radius: 0 0 50% 50% / 0 0 1.2cqi 1.2cqi;
+}
+.seat,
+.row-mark {
+  position: absolute;
+  inset-inline-start: calc((var(--x) + var(--span) / 2) / var(--span) * 100%);
+  inset-block-start: calc((var(--y) + 2.9) / var(--deep) * 100%);
+  translate: -50% -50%;
+}
+.row-mark {
+  margin-inline-start: -3.6cqi;
+  font-size: max(0.55rem, 1.25cqi);
+  opacity: 0.75;
+}
+.seat {
+  inline-size: 3.1cqi;
+  block-size: 3.3cqi;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 1.3cqi 1.3cqi 0.5cqi 0.5cqi;
+  font-size: 1.2cqi;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.seat input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.seat:has(input:disabled) {
+  cursor: default;
+}

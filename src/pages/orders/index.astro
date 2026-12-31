@@ -1,0 +1,42 @@
+---
+import Site from '../../layouts/Site.astro';
+import { formatDay, formatTime } from '../../lib/time.ts';
+import { pool } from '../../server/app.ts';
+import { orderSeats } from '../../server/orders.ts';
+import { getPerformance, getVenue } from '../../server/performances.ts';
+import { isRunning, rememberedOrders } from '../../server/visitor.ts';
+
+const [{ time_zone }, found] = await Promise.all([getVenue(pool), rememberedOrders(pool, Astro.cookies)]);
+const orders = (
+  await Promise.all(
+    found.map(async ({ token, order }) => ({ token, order, performance: await getPerformance(pool, order.performance_id), seats: await orderSeats(pool, order.id) })),
+  )
+).filter(({ order }) => isRunning(order) || order.status !== 'held');
+const state = (order: (typeof orders)[number]['order']) =>
+  isRunning(order) ? `held until ${formatTime(order.hold_until as Date, time_zone)}` : { paid: 'tickets', refunded: 'refunded', released: 'let go', held: '' }[order.status];
+---
+
+<Site title="Your orders" secret>
+  <article class="read wide">
+    <h1>Your orders</h1>
+    {
+      orders.length === 0 ? (
+        <p>This browser does not remember any orders. If you bought tickets on another device, open the link from there.</p>
+      ) : (
+        <>
+          <p>The last ten orders made in this browser. Nobody else sees this list.</p>
+          <ul class="orders">
+            {orders.map(({ token, order, performance, seats }) => (
+              <li class={`hue-${performance?.hue}`}>
+                <a href={`/orders/${token}`}>{performance?.title}</a>
+                <span>{performance && `${formatDay(performance.starts_at, time_zone)}, ${formatTime(performance.starts_at, time_zone)}`}</span>
+                <span>{seats.map((s) => `${s.section} ${s.row_label}${s.number}`).join(', ')}</span>
+                <span class="dim">{state(order)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+  </article>
+</Site>

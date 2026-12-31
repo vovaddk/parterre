@@ -1,0 +1,21 @@
+---
+interface Props {
+  value?: string | undefined;
+  /** Shown only when the form came back because the hour happens twice. */
+  askWhich?: boolean;
+}
+const { value, askWhich = false } = Astro.props;
+---
+
+<label class="field">
+  <span>Start, by the theatre’s clock</span>
+  <input type="datetime-local" name="startsAt" value={value} required />
+</label>
+<label class="field">
+  <span>If the clocks go back that night</span>
+  <select name="repeated" autofocus={askWhich}>
+    <option value="ask">Ask me when it matters</option>
+    <option value="first">The first of the two hours (BST)</option>
+    <option value="second">The second of the two hours (GMT)</option>
+  </select>
+</label>

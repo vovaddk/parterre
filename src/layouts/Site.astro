@@ -1,0 +1,59 @@
+---
+import '../styles/site.css';
+import { PRODUCTIONS } from '../../db/house.ts';
+import Held from '../components/Held.astro';
+import { HUES, SEAT_SHAPE } from '../lib/hall.ts';
+import { siteUrl } from '../server/app.ts';
+
+interface Props {
+  title: string;
+  description?: string;
+  hue?: string;
+  /** Order pages are secret links and must stay out of search engines. */
+  secret?: boolean;
+}
+const { title, description, hue, secret = false } = Astro.props;
+const path = Astro.url.pathname;
+const here = (href: string) => (path === href ? 'page' : undefined);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title === 'Tansy Street Theatre' ? title : `${title} · Tansy Street Theatre`}</title>
+    {description && <meta name="description" content={description} />}
+    {secret ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={new URL(path, siteUrl).href} />}
+    <meta name="theme-color" content="#1b1220" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/house.css" />
+  </head>
+  <body class:list={[hue && `hue-${hue}`]}>
+    <a class="skip" href="#main">Skip to the content</a>
+    <svg width="0" height="0" aria-hidden="true" class="defs">
+      <defs>
+        {HUES.map((h) => (
+          <marker id={`seat-${h}`} viewBox="-4 -4 8 8" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" class={`hue-${h}`}>
+            <path d={SEAT_SHAPE} fill="var(--hue)" />
+          </marker>
+        ))}
+      </defs>
+    </svg>
+    <header class="top no-print">
+      <a class="name" href="/" aria-current={here('/')}>Tansy Street Theatre</a>
+      <nav aria-label="Site">
+        {PRODUCTIONS.map((p) => (
+          <a class={`play hue-${p.hue}`} href={`/plays/${p.id}`} aria-current={here(`/plays/${p.id}`)}>{p.title}</a>
+        ))}
+        <a href="/visit" aria-current={here('/visit')}>Your visit</a>
+        <Held server:defer><a slot="fallback" href="/orders">Your orders</a></Held>
+      </nav>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="no-print">
+      <p>This theatre is invented. No money moves, no email is sent and nobody will be waiting for you in Tansy Street.</p>
+      <p><a href="/staff">Staff</a></p>
+    </footer>
+  </body>
+</html>

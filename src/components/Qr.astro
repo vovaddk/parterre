@@ -1,0 +1,19 @@
+---
+import { encode } from 'uqr';
+
+interface Props {
+  text: string;
+  label: string;
+}
+const { text, label } = Astro.props;
+const { data, size } = encode(text, { ecc: 'M', border: 4 });
+// One path instead of two thousand squares.
+const path = data
+  .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : '')))
+  .join('');
+---
+
+<svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shape-rendering="crispEdges" class="qr">
+  <rect width={size} height={size} fill="#fff"></rect>
+  <path d={path} fill="#000"></path>
+</svg>

@@ -1,0 +1,21 @@
+---
+interface Props {
+  prices?: Record<string, number>;
+}
+const { prices = {} } = Astro.props;
+const text = (pence: number | undefined) => (pence === undefined ? '' : (pence / 100).toFixed(pence % 100 ? 2 : 0));
+---
+
+<fieldset>
+  <legend>Prices in pounds</legend>
+  <div class="across">
+    {
+      ['A', 'B', 'C', 'D'].map((zone) => (
+        <label class="field">
+          <span>Zone {zone}</span>
+          <input name={zone} inputmode="decimal" value={text(prices[zone])} required pattern="\d{1,4}(\.\d{1,2})?" title="For example 12 or 12.50" />
+        </label>
+      ))
+    }
+  </div>
+</fieldset>

@@ -1,0 +1,54 @@
+---
+import { formatMoney } from '../lib/money.ts';
+import type { HouseSeat } from '../server/performances.ts';
+
+interface Props {
+  house: HouseSeat[];
+  /** sell: only free seats can be ticked. manage: free seats and seats that are off sale. */
+  mode: 'sell' | 'manage';
+  chosen?: number[];
+}
+const { house, mode, chosen = [] } = Astro.props;
+const rows = Map.groupBy(house, (s) => `${s.section}|${s.row_label}`);
+const STATE = { free: '', hold: 'being bought by someone', sale: 'sold', block: 'not on sale' } as const;
+const open = (s: HouseSeat) => s.state === 'free' || (mode === 'manage' && s.state === 'block');
+const label = (s: HouseSeat) =>
+  [
+    `${s.section} ${s.row_label}${s.number}`,
+    formatMoney(s.price_minor),
+    s.zone_name.toLowerCase(),
+    s.wheelchair && 'wheelchair space',
+    s.step_free && !s.wheelchair && 'step-free',
+    STATE[s.state],
+  ]
+    .filter(Boolean)
+    .join(', ');
+---
+
+<div class="hall" data-hall aria-label="Seat plan">
+  <p class="stage" aria-hidden="true">Stage</p>
+  {
+    [...rows].map(([key, seats]) => {
+      const [section, row] = key.split('|');
+      return (
+        <div role="group" aria-label={`${section}, row ${row}`} data-row>
+          <span class={`row-mark r${row}`} aria-hidden="true">{row}</span>
+          {seats.map((s) => (
+            <span class:list={['seat', `s${s.id}`, `z${s.zone}`, `is-${s.state}`, { wheelchair: s.wheelchair }]} data-price={s.price_minor}>
+              <input
+                type="checkbox"
+                name="seat"
+                value={s.id}
+                aria-label={label(s)}
+                data-name={`${s.section} ${s.row_label}${s.number}`}
+                disabled={!open(s)}
+                checked={open(s) && chosen.includes(s.id)}
+              />
+              <span aria-hidden="true">{s.number}</span>
+            </span>
+          ))}
+        </div>
+      );
+    })
+  }
+</div>

@@ -1,0 +1,75 @@
+---
+import Staff from '../../../layouts/Staff.astro';
+import { formatMoney } from '../../../lib/money.ts';
+import { formatDayShort, formatTime } from '../../../lib/time.ts';
+import { pool } from '../../../server/app.ts';
+import { owedAtCounter } from '../../../server/ledger.ts';
+import { findOrders } from '../../../server/orders.ts';
+import { getVenue } from '../../../server/performances.ts';
+
+const typed = Astro.url.searchParams.get('q') ?? '';
+const [{ time_zone }, orders, owed] = await Promise.all([getVenue(pool), findOrders(pool, typed), typed ? [] : owedAtCounter(pool)]);
+if (orders.length === 1 && orders[0]) return Astro.redirect(`/staff/orders/${orders[0].id}`, 303);
+---
+
+<Staff title="Orders">
+  <main>
+    <h1>Find an order</h1>
+    <form method="GET" class="across" role="search">
+      <label class="field"><span>Order or ticket number, name or email</span><input name="q" type="search" value={typed} required minlength="2" /></label>
+      <button>Find</button>
+    </form>
+    {
+      typed &&
+        (orders.length === 0 ? (
+          <p class="notice warn" role="status">Nothing matches “{typed}”. Check the number, or try part of the name.</p>
+        ) : (
+          <div class="scroll" tabindex="0" role="group" aria-label="Orders found">
+            <table>
+              <thead>
+                <tr><th scope="col">Order</th><th scope="col">Name</th><th scope="col">Performance</th><th scope="col">Sold</th><th scope="col" class="num">Total</th><th scope="col">State</th></tr>
+              </thead>
+              <tbody>
+                {orders.map((o) => (
+                  <tr>
+                    <th scope="row"><a href={`/staff/orders/${o.id}`}>{o.reference}</a></th>
+                    <td>{o.buyer_name ?? '–'}<br /><span class="soft">{o.buyer_email}</span></td>
+                    <td>{o.title}<br />{formatDayShort(o.starts_at, time_zone)} {formatTime(o.starts_at, time_zone)}</td>
+                    <td>{o.channel === 'online' ? 'online' : 'at the counter'}</td>
+                    <td class="num">{formatMoney(o.total_minor)}</td>
+                    <td><span class="tag">{o.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))
+    }
+    {
+      owed.length > 0 && (
+        <section class="sheet" aria-labelledby="owed">
+          <h2 id="owed">Money waiting to be handed back</h2>
+          <p class="soft">These tickets were sold at the counter for performances that have been cancelled. {formatMoney(owed.reduce((sum, o) => sum + o.amount_minor, 0))} in all.</p>
+          <div class="scroll" tabindex="0" role="group" aria-labelledby="owed">
+            <table>
+              <thead>
+                <tr><th scope="col">Order</th><th scope="col">Name</th><th scope="col">Performance</th><th scope="col">Paid</th><th scope="col" class="num">Amount</th></tr>
+              </thead>
+              <tbody>
+                {owed.map((o) => (
+                  <tr>
+                    <th scope="row"><a href={`/staff/orders/${o.order_id}`}>{o.reference}</a></th>
+                    <td>{o.buyer_name ?? '–'}</td>
+                    <td>{o.title}<br />{formatDayShort(o.starts_at, time_zone)} {formatTime(o.starts_at, time_zone)}</td>
+                    <td>{o.method === 'cash' ? 'in cash' : 'by card'}</td>
+                    <td class="num">{formatMoney(o.amount_minor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+    }
+  </main>
+</Staff>

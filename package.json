@@ -1,0 +1,51 @@
+{
+  "name": "parterre",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Box office for a small invented theatre: seat plan, timed holds, payments, refunds and offline door check-in.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.ts",
+    "db:start": "node --env-file-if-exists=.env scripts/local-db.ts start",
+    "db:stop": "node --env-file-if-exists=.env scripts/local-db.ts stop",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed.ts",
+    "dev": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",
+    "build": "astro build",
+    "start": "node --env-file-if-exists=.env dist/server/entry.mjs",
+    "demo": "npm run setup && npm run db:start && npm run db:migrate && npm run db:seed && npm run build && npm start",
+    "lint": "biome check .",
+    "check": "astro check",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:db": "vitest run --project db",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.2.3",
+    "astro": "^7.5.5",
+    "jsqr": "^1.4.0",
+    "pg": "^8.23.1",
+    "uqr": "^0.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.12",
+    "@fontsource-variable/archivo": "^6.0.2",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "playwright-core": "1.65.2"
+  }
+}

@@ -1,0 +1,76 @@
+---
+import '../../styles/staff.css';
+import { actions } from 'astro:actions';
+import { formatMoney } from '../../lib/money.ts';
+import { errorText } from '../../lib/words.ts';
+import { bank } from '../../server/app.ts';
+import { BANK_CHOICES } from '../../server/payments/fake-bank.ts';
+
+const result = Astro.getActionResult(actions.bankDecision);
+if (result?.data) return Astro.redirect(result.data.returnUrl, 303);
+const checkout = await bank.checkout(Astro.params.id ?? '');
+if (!checkout) return new Response('The bank does not know this payment.', { status: 404 });
+const { approve, ...others } = BANK_CHOICES;
+const problem = errorText(result?.error);
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Pretend bank</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="bank">
+      <div class="sheet">
+        <h1>Pretend bank</h1>
+        <p>No money moves here and no card is asked for. This page stands in for a payment provider so that every way a payment can go may be tried.</p>
+        {problem && <p class="notice bad" role="alert">{problem}</p>}
+        <dl>
+          <dt>For</dt><dd>{checkout.description}</dd>
+          <dt>Amount</dt><dd>{formatMoney(checkout.amount_minor, checkout.currency)}</dd>
+        </dl>
+        {
+          checkout.status === 'open' ? (
+            <form method="POST" action={actions.bankDecision}>
+              <input type="hidden" name="checkout" value={checkout.id} />
+              <button name="choice" value="approve">{approve}</button>
+              <h2>Or make something go wrong</h2>
+              {Object.entries(others).map(([choice, text]) => (
+                <button name="choice" value={choice} class="quiet">{text}</button>
+              ))}
+              <p class="soft">To see a payment that comes too late, wait here until the ten minutes are over and then approve it.</p>
+            </form>
+          ) : (
+            <p>{{ paid: 'This payment has already been approved.', declined: 'This payment has already been declined.', expired: 'The theatre has closed this payment. Nothing was paid.' }[checkout.status]}</p>
+          )
+        }
+        <p><a href={checkout.return_url}>{checkout.status === 'open' ? 'Back to the theatre without deciding' : 'Back to the theatre'}</a></p>
+      </div>
+    </main>
+  </body>
+</html>
+
+<style>
+  .bank {
+    max-inline-size: 30rem;
+    margin: 6vh auto 0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.2rem 1rem;
+    margin: 0;
+  }
+  dt {
+    color: var(--soft);
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+  }
+</style>

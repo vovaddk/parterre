@@ -1,0 +1,86 @@
+---
+import HallGlow from '../components/HallGlow.astro';
+import Site from '../layouts/Site.astro';
+import { formatMoney } from '../lib/money.ts';
+import { formatTime } from '../lib/time.ts';
+import { pool } from '../server/app.ts';
+import { weeks } from '../server/calendar.ts';
+import { getVenue, listPerformances, type PerformanceSummary } from '../server/performances.ts';
+
+// The same for everybody, so one answer serves all visitors for a few seconds. See Held.astro for the personal part.
+Astro.cache.set({ maxAge: 10, swr: 30, tags: ['programme'] });
+
+const now = new Date();
+const { time_zone } = await getVenue(pool);
+const performances = await listPerformances(pool, { from: now, limit: 120 });
+const next = performances.find((p) => p.status === 'on_sale' && p.free > 0);
+const calendar = weeks(performances, now, time_zone);
+const column = calendar.flatMap((w) => w).findIndex((d) => d.performances.some((p) => p.id === next?.id)) % 7;
+
+const day = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(new Date(`${date}T00:00:00Z`));
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const seats = (p: PerformanceSummary) =>
+  p.status === 'cancelled' ? 'cancelled' : p.free === 0 ? 'sold out' : p.free < 15 ? `last ${p.free}` : `${p.free} free`;
+const last = performances.at(-1);
+---
+
+<Site title="Tansy Street Theatre" description="Four plays, one hall, 246 seats. See every free seat for the next six weeks and hold yours for ten minutes.">
+  <div class="intro">
+    <h1>Every free seat{last && ` until ${new Intl.DateTimeFormat('en-GB', { timeZone: time_zone, day: 'numeric', month: 'long' }).format(last.starts_at)}`}</h1>
+    <p>Each picture is the hall on that day, with the stage at the top. A lit seat is free.</p>
+  </div>
+  {performances.length === 0 && <p class="intro">Nothing is on sale just now.</p>}
+  <div class:list={['weekdays', next && `wide-${column}`]} aria-hidden="true">{WEEKDAYS.map((d) => <span>{d}</span>)}</div>
+  {
+    calendar.map((week) => {
+      const leading = week.some((d) => d.performances.some((p) => p.id === next?.id));
+      return (
+        <ol class:list={['week', next && `wide-${column}`, { leading }]}>
+          {week.map((d) => (
+            <li class:list={['day', { dark: d.performances.length === 0, two: d.performances.length > 1 }]}>
+              {d.performances.length === 0 ? (
+                <p class="none">
+                  <time datetime={d.date}>{day(d.date, { day: 'numeric', month: 'short' })}</time>
+                  <span>{d.past ? '' : 'dark'}</span>
+                </p>
+              ) : (
+                d.performances.map((p) => (
+                  <a
+                    href={`/performances/${p.id}`}
+                    class:list={['showing', `hue-${p.hue}`, { next: p.id === next?.id, off: p.status === 'cancelled' }]}
+                  >
+                    <span class="when">
+                      <span class="weekday">{day(d.date, { weekday: 'short' })} </span>
+                      {day(d.date, { day: 'numeric', month: 'short' })}, {formatTime(p.starts_at, time_zone)}
+                      {p.moved_at && p.status === 'on_sale' && <span class="moved">new time</span>}
+                    </span>
+                    <HallGlow house={p.house} hue={p.hue} />
+                    <span class="title">{p.title}</span>
+                    <span class="left">
+                      {seats(p)}
+                      {p.id === next?.id && <span class="range">{formatMoney(p.from_minor)} to {formatMoney(p.to_minor)}</span>}
+                    </span>
+                  </a>
+                ))
+              )}
+            </li>
+          ))}
+        </ol>
+      );
+    })
+  }
+</Site>
+
+<script>
+  /* The small hall grows into the seat plan where the browser can do that between two pages. */
+  let clicked: Element | null = null;
+  addEventListener('click', (event) => {
+    clicked = (event.target as Element).closest?.('.showing')?.querySelector('[data-glow]') ?? null;
+  });
+  addEventListener('pageswap', (event) => {
+    if ((event as PageSwapEvent).viewTransition && clicked) (clicked as SVGElement).style.viewTransitionName = 'hall';
+  });
+  addEventListener('pageshow', () => {
+    if (clicked) (clicked as SVGElement).style.viewTransitionName = '';
+  });
+</script>
